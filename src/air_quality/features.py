@@ -19,7 +19,7 @@ FEATURES = [
 
 
 def build_dataset(
-    raw_path: str, output_path: str, threshold: float = 50.0
+    raw_path: str, output_path: str, threshold: float = 173.0
 ) -> pd.DataFrame:
     payload = json.loads(Path(raw_path).read_text(encoding="utf-8"))
     air = pd.DataFrame(payload["air_quality"]["hourly"])
@@ -35,17 +35,15 @@ def build_dataset(
     df["hour"] = df["time"].dt.hour
     df["day_of_week"] = df["time"].dt.dayofweek
 
-    # Historical lag and rolling features (prevent data leakage)
+    # Historical lag and rolling features (prevents data leakage)
     df["pm2_5_lag_1"] = df["pm2_5"].shift(1)
     df["pm2_5_lag_3"] = df["pm2_5"].shift(3)
     df["pm2_5_rolling_mean_6"] = df["pm2_5"].shift(1).rolling(6).mean()
 
-    # Target: High PM2.5 in the NEXT hour
-    df["high_pollution_next_hour"] = (
-        df["pm2_5"].shift(-1) > threshold
-    ).astype("Int64")
+    # Target creation: High PM2.5 in the NEXT hour
+    df["high_pollution_next_hour"] = (df["pm2_5"].shift(-1) > 173.0).astype("Int64")
 
-    # Drop rows with NaN values created by lag/rolling/lead operations
+    # Drop rows with NaN values resulting from shift/rolling operations
     df = df.dropna(subset=FEATURES + ["high_pollution_next_hour"])
     df["high_pollution_next_hour"] = df["high_pollution_next_hour"].astype(int)
 
@@ -58,6 +56,7 @@ if __name__ == "__main__":
     frame = build_dataset(
         "data/raw/air_quality.json",
         "data/processed/model_table.parquet",
+        threshold=50.0,  # Adjust if needed based on PM2.5 percentiles
     )
     print(f"Dataset shape: {frame.shape}")
     print("\nTarget distribution:")
