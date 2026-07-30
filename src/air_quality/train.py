@@ -1,6 +1,6 @@
-import pandas as pd
 import mlflow
 import mlflow.sklearn
+import pandas as pd
 
 df = pd.read_parquet("data/processed/model_table.parquet")
 
@@ -46,7 +46,7 @@ print("Train size:", X_train.shape)
 print("Validation size:", X_val.shape)
 print("Test size:", X_test.shape)
 
-mlflow.set_tracking_uri("http://localhost:5000")
+mlflow.set_tracking_uri("http://127.0.0.1:5001")
 mlflow.set_experiment("riyadh-air-quality")
 
 from sklearn.dummy import DummyClassifier
@@ -67,26 +67,44 @@ with mlflow.start_run(run_name="baseline"):
         "validation_accuracy",
         accuracy_score(y_val, baseline_pred),
     )
-    mlflow.sklearn.log_model(baseline, artifact_path="model")
+    mlflow.sklearn.log_model(
+        baseline, 
+        artifact_path="model",
+        serialization_format="cloudpickle",
+)
 
 
+from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
-model = LogisticRegression(max_iter=1000, class_weight="balanced")
+logistic_model = Pipeline(
+    steps=[
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler()),
+        (
+            "model",
+            LogisticRegression(
+                max_iter=1000,
+                class_weight="balanced",
+            ),
+        ),
+    ]
+)
+logistic_model.fit(X_train, y_train)
 
-model.fit(X_train, y_train)
-
-y_pred = model.predict(X_val)
+y_pred = logistic_model.predict(X_val)
 
 print("Validation Accuracy:", accuracy_score(y_val, y_pred))
 from sklearn.metrics import (
+    confusion_matrix,
     f1_score,
     recall_score,
     roc_auc_score,
-    confusion_matrix,
 )
 
-y_probability = model.predict_proba(X_val)[:, 1]
+y_probability = logistic_model.predict_proba(X_val)[:, 1]
 
 print("Logistic Regression F1:", f1_score(y_val, y_pred))
 print("Logistic Regression Recall:", recall_score(y_val, y_pred))
@@ -189,8 +207,11 @@ with mlflow.start_run(run_name="logistic_regression"):
         roc_auc_score(y_val, y_probability),
     )
 
-    mlflow.sklearn.log_model(model, artifact_path="model")
-
+    mlflow.sklearn.log_model(
+        logistic_model,
+        name="model",
+        serialization_format="cloudpickle",
+    )
 with mlflow.start_run(run_name="random_forest"):
     mlflow.log_param("model", "RandomForestClassifier")
     mlflow.log_param("n_estimators", 250)
@@ -213,14 +234,15 @@ with mlflow.start_run(run_name="random_forest"):
 
     mlflow.sklearn.log_model(
         random_forest,
-        artifact_path="model",
+        name="model",
+        serialization_format="cloudpickle",
     )
-
 print("MLflow runs saved successfully")
 
 
-import joblib
 from pathlib import Path
+
+import joblib
 
 logistic_f1 = best_logistic_f1
 random_forest_f1 = best_rf_f1
@@ -230,11 +252,25 @@ if random_forest_f1 > logistic_f1:
     best_model_name = "Random Forest"
     best_threshold = best_rf_threshold
 else:
-    best_model = model
+    best_model = logistic_model
     best_model_name = "Logistic Regression"
     best_threshold = best_logistic_threshold
 
 print("Selected Model:", best_model_name)
+
+test_probability = best_model.predict_proba(X_test)[:, 1]
+test_prediction = (
+    test_probability >= best_threshold
+).astype(int)
+
+print("Test F1:", f1_score(y_test, test_prediction))
+print("Test Recall:", recall_score(y_test, test_prediction))
+print(
+    "Test ROC-AUC:",
+    roc_auc_score(y_test, test_probability),
+)
+print("Test Confusion Matrix:")
+print(confusion_matrix(y_test, test_prediction))
 
 Path("models").mkdir(exist_ok=True)
 
@@ -248,8 +284,8 @@ joblib.dump(
 
 print("Model saved to models/model.joblib")
 
-reference = X_val.copy()
-reference[TARGET_COLUMN] = y_val.values
+reference = X_test.copy()
+reference[TARGET_COLUMN] = y_test.values
 
 Path("data/monitoring").mkdir(parents=True, exist_ok=True)
 

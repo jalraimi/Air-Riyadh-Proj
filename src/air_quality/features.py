@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
 import pandas as pd
 
 FEATURES = [
@@ -41,8 +42,8 @@ def build_dataset(
     df["pm2_5_rolling_mean_6"] = df["pm2_5"].shift(1).rolling(6).mean()
 
     # Target creation: High PM2.5 in the NEXT hour
-    df["high_pollution_next_hour"] = (df["pm2_5"].shift(-1) > 173.0).astype("Int64")
-
+    df["high_pollution_next_hour"] = (df["pm2_5"].shift(-1) > threshold).astype("Int64")  
+         
     # Drop rows with NaN values resulting from shift/rolling operations
     df = df.dropna(subset=FEATURES + ["high_pollution_next_hour"])
     df["high_pollution_next_hour"] = df["high_pollution_next_hour"].astype(int)
