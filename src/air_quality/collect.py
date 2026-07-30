@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
 import requests
 
 LATITUDE = 24.7136
@@ -22,7 +23,7 @@ def fetch_json(url: str, params: dict[str, object]) -> dict:
 
 
 def main() -> None:
-    end_date = date.today() - timedelta(days=5)
+    end_date = datetime.now(UTC).date() - timedelta(days=5)
     start_date = end_date - timedelta(days=90)
     common = {
         "latitude": LATITUDE,
